@@ -19,6 +19,15 @@ export const DEFAULT_SUGGESTION_CHIPS = [
 
 export const REFLECTION_MSG_THRESHOLD = 5;
 
+function openRouterReferer() {
+  const fromEnv = import.meta.env.VITE_SITE_URL?.trim();
+  if (fromEnv) return fromEnv.replace(/\/$/, '');
+  if (typeof window !== 'undefined' && window.location?.origin) {
+    return window.location.origin;
+  }
+  return 'http://localhost:5173';
+}
+
 /**
  * @param {string} raw
  * @returns {string[] | null}
@@ -85,7 +94,7 @@ async function completeChat(messages, options = {}) {
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${apiKey}`,
-        'HTTP-Referer': 'http://localhost:5173',
+        'HTTP-Referer': openRouterReferer(),
         'X-Title': 'Mind Companion',
       },
       body: JSON.stringify({
