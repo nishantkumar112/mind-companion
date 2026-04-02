@@ -1,15 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   sendChatMessage,
-  fetchFollowUpSuggestions,
-  fetchSessionReflection,
   DEFAULT_SUGGESTION_CHIPS,
-  REFLECTION_MSG_THRESHOLD,
 } from '../services/aiService.js';
-import {
-  buildSystemPrompt,
-  mergeSessionEmotionHints,
-} from '../utils/promptBuilder.js';
+import { mergeSessionEmotionHints } from '../utils/promptBuilder.js';
 
 const TYPING_MS = 30;
 const TYPING_CHARS = 2;
@@ -30,11 +24,10 @@ export function useChat(moodLabel) {
 
   const moodRef = useRef(moodLabel);
   const messagesRef = useRef(messages);
-  const suggestionSeqRef = useRef(0);
   const sessionEmotionsRef = useRef([]);
   const typingGenRef = useRef(0);
   const typingTimerRef = useRef(null);
-  const reflectionFetchedRef = useRef(false);
+  const sessionIdRef = useRef(null);
 
   messagesRef.current = messages;
   moodRef.current = moodLabel;
@@ -105,11 +98,11 @@ export function useChat(moodLabel) {
       if (!trimmed || loading || assistantTyping) return;
 
       setError(null);
-      suggestionSeqRef.current += 1;
       typingGenRef.current += 1;
       clearTypingTimer();
       setAssistantTyping(false);
-      setSuggestionsLoading(false);
+      setSuggestionsLoading(true);
+      setReflectionLoading(true);
       setSuggestions(DEFAULT_SUGGESTION_CHIPS);
 
       const merged = mergeSessionEmotionHints(sessionEmotionsRef.current, trimmed);
@@ -123,70 +116,34 @@ export function useChat(moodLabel) {
       setLoading(true);
 
       try {
-        const historyForApi = thread.map(({ role, content }) => ({
-          role,
-          content,
-        }));
-        const systemPrompt = buildSystemPrompt(
-          moodRef.current,
-          trimmed,
-          merged
-        );
-        const reply = await sendChatMessage(historyForApi, systemPrompt);
-        const threadWithAssistant = [
-          ...thread,
-          { role: 'assistant', content: reply },
-        ];
-
-        const seq = suggestionSeqRef.current;
-        setSuggestionsLoading(true);
-        fetchFollowUpSuggestions(
-          moodRef.current,
-          threadWithAssistant,
-          merged
-        )
-          .then((list) => {
-            if (seq !== suggestionSeqRef.current) return;
-            const next =
-              list?.filter(Boolean).slice(0, 3) ?? DEFAULT_SUGGESTION_CHIPS;
-            setSuggestions(
-              next.length >= 2 ? next : DEFAULT_SUGGESTION_CHIPS
-            );
-          })
-          .catch(() => {
-            if (seq !== suggestionSeqRef.current) return;
-            setSuggestions(DEFAULT_SUGGESTION_CHIPS);
-          })
-          .finally(() => {
-            if (seq !== suggestionSeqRef.current) return;
-            setSuggestionsLoading(false);
-          });
+        const result = await sendChatMessage({
+          sessionId: sessionIdRef.current,
+          moodLabel: moodRef.current,
+          message: trimmed,
+        });
+        sessionIdRef.current = result.sessionId;
+        const reply = result.reply;
 
         setLoading(false);
         await runTypingReveal(reply, thread);
-
-        if (
-          threadWithAssistant.length >= REFLECTION_MSG_THRESHOLD &&
-          !reflectionFetchedRef.current
-        ) {
-          reflectionFetchedRef.current = true;
-          setReflectionLoading(true);
-          fetchSessionReflection(
-            moodRef.current,
-            threadWithAssistant,
-            merged
-          )
-            .then((data) => {
-              if (data) setReflection(data);
-            })
-            .finally(() => setReflectionLoading(false));
+        const nextSuggestions =
+          result.suggestions?.filter(Boolean).slice(0, 3) ||
+          DEFAULT_SUGGESTION_CHIPS;
+        setSuggestions(
+          nextSuggestions.length >= 2 ? nextSuggestions : DEFAULT_SUGGESTION_CHIPS
+        );
+        setSuggestionsLoading(false);
+        if (result.reflection) {
+          setReflection(result.reflection);
         }
+        setReflectionLoading(false);
       } catch (e) {
         const message = e instanceof Error ? e.message : 'Something went wrong.';
         setError(message);
         setLoading(false);
         setAssistantTyping(false);
         clearTypingTimer();
+        setSuggestionsLoading(false);
       }
     },
     [
