@@ -1,14 +1,13 @@
 import pg from 'pg';
-import { config } from './config.js';
+import {config} from './config.js';
 
-const { Pool } = pg;
+const {Pool} = pg;
 
 export const pool = new Pool({
   connectionString: config.databaseUrl,
-  ssl:
-    config.nodeEnv === 'production'
-      ? { rejectUnauthorized: false }
-      : undefined,
+  ssl: {
+    rejectUnauthorized: false,
+  },
 });
 
 export async function initDb() {
